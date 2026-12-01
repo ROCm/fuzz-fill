@@ -14,9 +14,10 @@
 # SCOPE: action=run
 # SCOPE: rule=3
 # SCOPE: backends=all
+# SCOPE: {{^}}enable_projects=clang{{$}}
 # SCOPE: allowlist={{.*}}allowlist-llvm-clang.txt
 # COM: FUZZ_FILL_E2E_JOBS (set by CI) caps ninja and the later lit/merge -j.
-# RUN: bash -c 'set -o pipefail; echo "pr-230193 BUILD $(date -u +%H:%M:%S)" >> /work/e2e-progress.log || true; BACKENDS=$(sed -n "s/^backends=//p" %t/scope.txt); ALLOWLIST=$(sed -n "s/^allowlist=//p" %t/scope.txt); %repo-root/scripts/e2e-build-pr-llvm.sh %t/llvm-project %t/build-coverage "$ALLOWLIST" "$BACKENDS" %e2e-bootstrap-bin'
+# RUN: bash -c 'set -o pipefail; echo "pr-230193 BUILD $(date -u +%H:%M:%S)" >> /work/e2e-progress.log || true; BACKENDS=$(sed -n "s/^backends=//p" %t/scope.txt); PROJECTS=$(sed -n "s/^enable_projects=//p" %t/scope.txt); %repo-root/scripts/e2e-build-pr-llvm.sh %t/llvm-project %t/build-coverage "$PROJECTS" "$BACKENDS" %e2e-bootstrap-bin'
 # RUN: grep '^LLVM_TARGETS_TO_BUILD:' %t/build-coverage/CMakeCache.txt | %FileCheck %s --check-prefix=TARGETS
 # TARGETS: LLVM_TARGETS_TO_BUILD:STRING=all
 # RUN: setarch x86_64 -R bash -c 'set -o pipefail; echo "pr-230193 GAP-FINDING-PR $(date -u +%H:%M:%S)" >> /work/e2e-progress.log || true; export FUZZ_FILL_HOST_BIN=%e2e-bootstrap-bin; args=("%repo-root/scripts/gap-finding-pr.sh" --output-dir %t/out --llvm-repo %t/llvm-project --llvm-bin %t/build-coverage/bin --commit "$(cat %t/squash-commit)" --auto); if [[ -n "${FUZZ_FILL_E2E_JOBS:-}" ]]; then args+=(-j "${FUZZ_FILL_E2E_JOBS}"); fi; if [[ -w /work ]]; then stdbuf -oL -eL "${args[@]}" 2>&1 | stdbuf -oL tee -a /work/e2e-progress.log; else "${args[@]}"; fi'

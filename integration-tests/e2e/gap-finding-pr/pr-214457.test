@@ -14,9 +14,10 @@
 # SCOPE: action=run
 # SCOPE: rule=1
 # SCOPE: backends=X86;AMDGPU
+# SCOPE: {{^}}enable_projects={{$}}
 # SCOPE: allowlist={{.*}}allowlist-llvm.txt
 # COM: FUZZ_FILL_E2E_JOBS (set by CI) caps ninja and the later lit/merge -j.
-# RUN: bash -c 'set -o pipefail; echo "pr-214457 BUILD $(date -u +%H:%M:%%S)" >> /work/e2e-progress.log || true; BACKENDS=$(sed -n "s/^backends=//p" %t/scope.txt); ALLOWLIST=$(sed -n "s/^allowlist=//p" %t/scope.txt); %repo-root/scripts/e2e-build-pr-llvm.sh %t/llvm-project %t/build-coverage "$ALLOWLIST" "$BACKENDS" %e2e-bootstrap-bin --sancov-build %t/build-sancov'
+# RUN: bash -c 'set -o pipefail; echo "pr-214457 BUILD $(date -u +%H:%M:%%S)" >> /work/e2e-progress.log || true; BACKENDS=$(sed -n "s/^backends=//p" %t/scope.txt); PROJECTS=$(sed -n "s/^enable_projects=//p" %t/scope.txt); ALLOWLIST=$(sed -n "s/^allowlist=//p" %t/scope.txt); %repo-root/scripts/e2e-build-pr-llvm.sh %t/llvm-project %t/build-coverage "$PROJECTS" "$BACKENDS" %e2e-bootstrap-bin --sancov-build %t/build-sancov --sancov-allowlist "$ALLOWLIST"'
 # RUN: grep '^LLVM_TARGETS_TO_BUILD:' %t/build-coverage/CMakeCache.txt | %FileCheck %s --check-prefix=TARGETS
 # TARGETS: LLVM_TARGETS_TO_BUILD:STRING=X86;AMDGPU
 # COM: setarch -R: GlobalISel CSE hashes block pointers, so coverage bits change with ASLR.

@@ -153,7 +153,7 @@ gap_finding_local_validate_required_paths() {
 
 # Classify commit scope for --auto. Baseline itself always runs check-all.
 # Returns 2 when classification says to skip the run.
-# The binary is already built, so backends and allowlist are only printed.
+# The binary is already built, so backends and enable_projects are only printed.
 gap_finding_local_resolve_scope() {
     if [[ "$auto_scope" -eq 1 ]]; then
         if [[ -z "${commit_rev:-}" ]]; then
@@ -165,10 +165,8 @@ gap_finding_local_resolve_scope() {
             echo "gap-scope: skip (rule ${gap_scope_rule}): ${gap_scope_reason}"
             return 2
         fi
-        local projects
-        projects="$(gap_scope_enable_projects_for_allowlist "$gap_scope_allowlist")"
         echo "gap-scope: rule=${gap_scope_rule} (${gap_scope_reason})"
-        echo "gap-scope: matching build is backends=${gap_scope_backends} allowlist=${gap_scope_allowlist} enable_projects=${projects:-<none>}"
+        echo "gap-scope: matching build is backends=${gap_scope_backends} enable_projects=${gap_scope_enable_projects:-<none>} allowlist=${gap_scope_allowlist}"
         return 0
     fi
     return 0

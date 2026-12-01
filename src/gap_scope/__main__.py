@@ -13,7 +13,8 @@ from gap_scope.classifier import classify_commit, scope_to_json
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Classify an LLVM commit into gap-analysis backends and allowlist "
+            "Classify an LLVM commit into gap-analysis backends, "
+            "enable_projects, and SanitizerCoverage allowlist "
             "(first-match-wins rules)."
         )
     )
@@ -48,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"action={scope.action}")
     print(f"rule={scope.rule}")
     print(f"backends={scope.backends}")
+    print(f"enable_projects={scope.enable_projects}")
     print(f"allowlist={scope.allowlist}")
     print(f"reason={scope.reason}")
     return 0

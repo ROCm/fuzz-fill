@@ -66,7 +66,7 @@ cd fuzz-fill
   -j "$(nproc)"
 ```
 
-With `--build-image`, `--auto` chooses the backends and SanitizerCoverage allowlist from the PR so the build matches the code under change ([automatic PR image scope](#automatic-pr-image-scope)). Pass `--backends` and `--allowlist` instead when you want a fixed scope.
+With `--build-image`, `--auto` chooses the backends and whether to enable Clang from the PR so the build matches the code under change ([automatic PR image scope](#automatic-pr-image-scope)). Pass `--backends`, `--enable-projects`, and `--allowlist` instead when you want a fixed scope.
 
 **Local commit** — build from your `llvm-project` checkout (the local checkout remains unchanged). This command only finds gaps in lines changed in a single commit rather than a full PR. Replace `HEAD` with a hash, branch, or `main~3` as needed:
 
@@ -146,13 +146,13 @@ Allowlist presets:
 
 #### Automatic PR image scope
 
-When building a PR image, `--auto` looks at the changed files and chooses the backends and SanitizerCoverage allowlist. That selects an instrumented build that can measure coverage for the code the PR touches. The first matching rule wins.
+When building a PR image, `--auto` looks at the changed files and chooses the backends and whether to enable Clang (`LLVM_ENABLE_PROJECTS`). Source-coverage builds have no allowlist. The first matching rule wins.
 
-| Rule | Changed files | `LLVM_TARGETS_TO_BUILD` | Allowlist |
-|------|----------------|-------------------------|-----------|
-| 1 | Only under `llvm/lib/Target/<Backend>/` | `X86` and each matched backend | `llvm` |
+| Rule | Changed files | `LLVM_TARGETS_TO_BUILD` | `LLVM_ENABLE_PROJECTS` |
+|------|----------------|-------------------------|------------------------|
+| 1 | Only under `llvm/lib/Target/<Backend>/` | `X86` and each matched backend | *(empty)* |
 | 2 | Only under `clang/lib/` | `all` | `clang` |
-| 3 | Any other `llvm/lib/` or `clang/lib/` change | `all` | `llvm-clang` |
+| 3 | Any other `llvm/lib/` or `clang/lib/` change | `all` | `clang` |
 | 4 | No match | skip the build | — |
 
 The example scripts below assume paths like:
@@ -263,7 +263,7 @@ Step 3 does **not** re-run LIT; you can repeat it with different `added-lines.cs
 | `--llvm-repo` | `llvm-project` checkout (`added-lines` tree; with `--pr-id`, used as clone reference) |
 | `--build-dir` / `--llvm-src` / `--host-bin` | Same as [baseline gap finding](#gap-finding-baseline) |
 | `--address-line-map-csv` | Address map from `coverage export-address-map` for gap filling workflows |
-| `--auto` | Choose lit suites from `--commit` or `--pr-id`; does not rebuild LLVM |
+| `--auto` | Classify backends and enable_projects from `--commit` or `--pr-id` |
 | `--filter` | Lit filter regex for the baseline check-all run |
 | `-j`, `--jobs` | Parallel jobs for llvm-lit |
 
@@ -637,8 +637,8 @@ Gap-finding Docker runners share [`ensure-image.sh`](scripts/docker/ensure-image
 | `--keep-image` | Do not remove the image after a `--build-image` run (default: remove) |
 | `--pr-id <n>` | Select `fuzz-fill-test:llvm-pr-<n>` |
 | `--llvm-repo <path>` | Required with `--build-image` |
-| `--auto` | Classify backends and allowlist from the PR ([automatic PR image scope](#automatic-pr-image-scope)) |
-| `--backends` / `--allowlist` | Explicit scope for `--build-image` |
+| `--auto` | Classify backends and enable_projects from the PR ([automatic PR image scope](#automatic-pr-image-scope)) |
+| `--backends` / `--allowlist` / `--enable-projects` | Explicit scope for `--build-image` |
 
 Build once, then reuse on later runs (omit `--build-image`):
 
@@ -708,8 +708,8 @@ Baseline always runs `check-all` in the source-coverage build. Pass `--filter` t
 | `--build-image` | Build PR image when missing |
 | `--force-build` / `--keep-image` | Rebuild or retain PR image |
 | `--llvm-repo <path>` | Required with `--build-image` |
-| `--auto` | Classify scope when building ([automatic PR image scope](#automatic-pr-image-scope)) |
-| `--backends` / `--allowlist` | Explicit scope when building |
+| `--auto` | Classify backends and enable_projects when building ([automatic PR image scope](#automatic-pr-image-scope)) |
+| `--backends` / `--allowlist` / `--enable-projects` | Explicit scope when building |
 | `--output-dir <path>` | Host output directory |
 | `-j <n>`, `--jobs <n>` | Parallel jobs |
 | `--filter <regex>` | Lit `--filter=` regex for the source baseline check-all run; repeatable |

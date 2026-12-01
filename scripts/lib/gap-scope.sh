@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Gap-analysis scope helpers (backends, allowlist).
+# Gap-analysis scope helpers (backends, enable_projects, sancov allowlist).
 # Source from entrypoints; do not execute directly.
 
 : "${REPO_ROOT:?REPO_ROOT must be set before sourcing gap-scope.sh}"
 
-GAP_SCOPE_DEFAULT_ALLOWLIST="${REPO_ROOT}/scripts/allowlist-llvm-clang.txt"
 GAP_SCOPE_DEFAULT_BACKENDS="all"
+# Default SanitizerCoverage allowlist when building a Docker image without --auto.
+GAP_SCOPE_DEFAULT_SANCOV_ALLOWLIST="${REPO_ROOT}/scripts/allowlist-llvm-clang.txt"
+
 # Map an allowlist file path or preset name to a Docker SANCOV_ALLOWLIST preset.
 gap_scope_allowlist_preset() {
     local value="$1"
@@ -50,7 +52,7 @@ gap_scope_resolve_allowlist_path() {
     esac
 }
 
-# Clang is built when the allowlist instruments clang/lib.
+# Clang is built when the allowlist instruments clang/lib (manual --allowlist).
 gap_scope_enable_projects_for_allowlist() {
     local preset
     preset="$(gap_scope_allowlist_preset "$1")" || return 1
@@ -62,7 +64,7 @@ gap_scope_enable_projects_for_allowlist() {
 
 # Parse gap_scope CLI key=value lines into shell variables.
 # Sets: gap_scope_action, gap_scope_rule, gap_scope_backends,
-#        gap_scope_allowlist, gap_scope_reason
+#        gap_scope_enable_projects, gap_scope_allowlist, gap_scope_reason
 gap_scope_classify_commit() {
     local llvm_repo="$1"
     local commit="$2"
@@ -71,6 +73,7 @@ gap_scope_classify_commit() {
     gap_scope_action=""
     gap_scope_rule=""
     gap_scope_backends=""
+    gap_scope_enable_projects=""
     gap_scope_allowlist=""
     gap_scope_reason=""
 
@@ -82,6 +85,7 @@ gap_scope_classify_commit() {
             action) gap_scope_action="$value" ;;
             rule) gap_scope_rule="$value" ;;
             backends) gap_scope_backends="$value" ;;
+            enable_projects) gap_scope_enable_projects="$value" ;;
             allowlist) gap_scope_allowlist="$value" ;;
             reason) gap_scope_reason="$value" ;;
         esac
@@ -89,20 +93,21 @@ gap_scope_classify_commit() {
         python -m gap_scope --llvm-repo "$llvm_repo" --commit "$commit")
 }
 
-# Copy a classification into backends, allowlist, and enable_projects.
-# enable_projects comes from the allowlist preset, not from the classifier.
+# Copy a classification into backends, enable_projects, and allowlist.
 gap_scope_apply_classification() {
     backends="$gap_scope_backends"
+    enable_projects="$gap_scope_enable_projects"
     allowlist="$gap_scope_allowlist"
-    enable_projects="$(gap_scope_enable_projects_for_allowlist "$allowlist")"
 }
 
-# Fill omitted build flags. Allowlist defaults to llvm+clang; Clang follows that preset.
+# Fill omitted build flags for a manual (non --auto) Docker image build.
+# Allowlist defaults to llvm+clang; enable_projects follows that preset unless
+# the caller already set enable_projects explicitly.
 gap_scope_fill_build_scope() {
     if [[ -n "${allowlist:-}" ]]; then
         allowlist="$(gap_scope_resolve_allowlist_path "$allowlist")" || return 1
     else
-        allowlist="$GAP_SCOPE_DEFAULT_ALLOWLIST"
+        allowlist="$GAP_SCOPE_DEFAULT_SANCOV_ALLOWLIST"
     fi
     backends="${backends:-$GAP_SCOPE_DEFAULT_BACKENDS}"
     enable_projects="$(gap_scope_enable_projects_for_allowlist "$allowlist")"

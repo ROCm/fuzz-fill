@@ -62,7 +62,7 @@ Image build (optional; reuses existing image when omitted):
   --force-build                 Rebuild PR image even when the tag already exists
   --keep-image                  Keep PR image after run (default: remove when --build-image)
   --llvm-repo <path>            Local llvm-project clone (required with --build-image)
-  --auto                        Derive backends and allowlist from the PR
+  --auto                        Derive backends and enable_projects from the PR
   --backends <list>             LLVM_TARGETS_TO_BUILD for --build-image
   --allowlist <path|preset>     Allowlist for --build-image
   --github-repo <owner/repo>    GitHub repo hosting the PR (default: llvm/llvm-project)

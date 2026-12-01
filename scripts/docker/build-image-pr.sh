@@ -35,14 +35,14 @@ Required:
   --llvm-repo <path>     Local llvm-project git clone (must contain llvm/)
   --pr-id <n>            GitHub pull request number
 
-Scope (default: all backends and llvm-clang allowlist):
-  --auto                 Classify backends and allowlist from the PR
-  --allowlist <target>   Preset or allowlist file: amdgpu, spirv, llvm, clang,
-                         or llvm-clang
+Scope (default: all backends, clang enabled, llvm-clang SanitizerCoverage allowlist):
+  --auto                 Classify backends and enable_projects from the PR
+  --allowlist <target>   SanitizerCoverage preset or file: amdgpu, spirv, llvm,
+                         clang, or llvm-clang (for the image's sancov tree)
   --targets <list>       LLVM_TARGETS_TO_BUILD
   --enable-projects <list>
-                         Override LLVM_ENABLE_PROJECTS. By default Clang is built
-                         only for the clang and llvm-clang allowlists.
+                         Override LLVM_ENABLE_PROJECTS. Without --auto, Clang is
+                         enabled by default for the clang and llvm-clang allowlists.
   --sancov-instrumentation-mode func|bb|edge
                          SanitizerCoverage instrumentation mode (default: bb).
                          fuzz-fill expects basic-block (bb) coverage; func or edge will likely break it.
@@ -286,7 +286,7 @@ if [[ "$auto_scope" -eq 1 ]]; then
         exit 2
     fi
     gap_scope_apply_classification
-    echo "gap-scope: rule=${gap_scope_rule} backends=${backends} allowlist=${allowlist} enable_projects=${enable_projects:-<none>}"
+    echo "gap-scope: rule=${gap_scope_rule} backends=${backends} enable_projects=${enable_projects:-<none>} allowlist=${allowlist}"
     echo "gap-scope: ${gap_scope_reason}"
 else
     local_enable_projects="$enable_projects"
