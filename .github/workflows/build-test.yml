@@ -341,6 +341,7 @@ jobs:
             --venv "${VENV_DIR}" \
             --llvm-build "${LLVM_RELEASE_BIN}" \
             --llvm-src "${LLVM_MIRROR_DIR}" \
+            --host-bin "${LLVM_RELEASE_BIN}" \
             --param e2e=1 \
             --filter="pr-${{ matrix.pr }}\.test$" \
             -j 1 \
