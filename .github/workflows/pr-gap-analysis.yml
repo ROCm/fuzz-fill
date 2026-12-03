@@ -112,6 +112,11 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends "llvm-${LLVM_APT_MAJOR}"
 
+      - name: Print bootstrap compiler version
+        run: |
+          "${LLVM_RELEASE_BIN}/clang" --version
+          "${LLVM_RELEASE_BIN}/clang++" --version
+
       - name: Install gh
         run: |
           if ! command -v gh >/dev/null 2>&1; then
