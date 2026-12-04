@@ -956,6 +956,7 @@ Lines added or changed in LLVM pull requests that baseline coverage (including t
 | 2026-08-27 | [#218955](https://github.com/llvm/llvm-project/pull/218955#issuecomment-5437365595) | [AMDGPU] Use s_fmamk_f32 when the folded addend is inlinable |
 | 2026-11-05 | [#201675](https://github.com/llvm/llvm-project/pull/201675#issuecomment-6663741675) | [AMDGPU] Add islands to StructurizeCFG |
 | 2026-11-13 | [#242110](https://github.com/llvm/llvm-project/pull/242110#discussion_r4568826994) | [CodeGenPrepare][AMDGPU] Fold urem by constant of loop increment |
+| 2026-12-03 | [#241869](https://github.com/llvm/llvm-project/pull/241869#pullrequestreview-6172811438) | [AMDGPU][GISel] Capture the stack pointer at stacksave |
 
 #### SPIR-V
 
@@ -973,9 +974,11 @@ Lines added or changed in LLVM pull requests that baseline coverage (including t
 | 2026-10-28 | [#180039](https://github.com/llvm/llvm-project/pull/180039#issuecomment-6466665410) | [LV] Use speculative load intrinsics for early-exit vectorization |
 | 2026-10-28 | [#214491](https://github.com/llvm/llvm-project/pull/214491#issuecomment-6467369003) | [LoopVectorize] Support vectorization of compressing patterns |
 | 2026-11-09 | [#233470](https://github.com/llvm/llvm-project/pull/233470#issuecomment-6750676605) | [GlobalISel] Simplify demanded bits through TRUNC, XOR and SELECT |
+| 2026-12-03 | [#236101](https://github.com/llvm/llvm-project/pull/236101#discussion_r4789557711) | [SLP] Vectorize calls with linear pointer args |
 
 #### Clang
 
 | Date | PR | Summary |
 |------|-----|---------|
 | 2026-10-28 | [#199808](https://github.com/llvm/llvm-project/pull/199808#issuecomment-6466835037) | [clang] Make __builtin_exp and __builtin_expf constexpr. |
+| 2026-12-03 | [#242995](https://github.com/llvm/llvm-project/pull/242995#pullrequestreview-6174939317) | [clang][bytecode] Add support for array fillers |
