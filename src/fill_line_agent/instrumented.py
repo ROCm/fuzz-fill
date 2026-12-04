@@ -154,13 +154,15 @@ def build_symcov(
     runner: ToolRunner,
     timeout_s: float = SYMBOLIZE_TIMEOUT_S,
     bind_extra: list[Path] | None = None,
-) -> Path:
+) -> Path | None:
     """Run ``tool --version`` under coverage and symbolize into *work_dir*.
 
     Uses ``sancov -symbolize --no-skip-dead-files`` so files never touched by
     ``--version`` still appear in ``point-symbol-info``.
 
-    Returns the path of the written ``.symcov`` file. Never writes into the bin dir.
+    Returns the path of the written ``.symcov`` file, or ``None`` when the run
+    exits 0 but writes no ``.sancov`` (the binary has no SanitizerCoverage
+    guards). Never writes into the bin dir.
     """
     dump_dir = work_dir / tool
     shutil.rmtree(dump_dir, ignore_errors=True)
@@ -194,9 +196,13 @@ def build_symcov(
 
     dumps = find_sancov_files(dump_dir, tool)
     if not dumps:
-        raise SystemExit(
-            f"no {tool}-named .sancov produced by {tool} --version under {dump_dir}"
+        logger.warning(
+            "%s --version wrote no .sancov under %s; treating %s as not instrumented",
+            tool,
+            dump_dir,
+            tool,
         )
+        return None
     # One dump for --version; take the newest matching name.
     sancov_path = dumps[-1]
 
@@ -238,7 +244,7 @@ def _build_one(
     work_dir: Path,
     runner: ToolRunner,
     bind_extra: list[Path] | None,
-) -> tuple[str, Path, SymcovIndex]:
+) -> tuple[str, SymcovIndex | None]:
     symcov_path = build_symcov(
         tool=tool,
         tool_bin=tool_bin,
@@ -247,7 +253,47 @@ def _build_one(
         runner=runner,
         bind_extra=bind_extra,
     )
-    return tool, symcov_path, SymcovIndex.load(symcov_path)
+    if symcov_path is None:
+        return tool, None
+    index = SymcovIndex.load(symcov_path)
+    if not index.line_points:
+        logger.warning("%s symcov has no instrumentation points; not instrumented", tool)
+        return tool, None
+    return tool, index
+
+
+def restrict_to_instrumented(
+    tools: dict[ToolName, Path],
+    binary_indexes: dict[str, SymcovIndex | None],
+    *,
+    bin_dir: Path,
+) -> dict[ToolName, Path]:
+    """Keep only agent tools whose binary has SanitizerCoverage points.
+
+    ``opt`` and ``llc`` each use their own index. The clang agent tools
+    (``clang_cc1``, ``clang``, ``clangxx``) share the single ``clang`` index.
+    Raises ``SystemExit`` when none of the tools is instrumented.
+    """
+    kept: dict[ToolName, Path] = {}
+    dropped: list[str] = []
+    for name, path in tools.items():
+        key = name if name in ("opt", "llc") else "clang"
+        if binary_indexes.get(key) is not None:
+            kept[name] = path
+        else:
+            dropped.append(name)
+    if dropped:
+        logger.warning(
+            "not instrumented, not offered to the agent: %s",
+            ", ".join(sorted(dropped)),
+        )
+    if not kept:
+        raise SystemExit(
+            f"no instrumented tools in {bin_dir}: none of opt, llc, or clang has "
+            "SanitizerCoverage points. Rebuild with an allowlist that covers the "
+            "sources you need (see scripts/allowlist-*.txt)."
+        )
+    return kept
 
 
 def load_instrumented(
@@ -285,7 +331,7 @@ def load_instrumented(
     if resource is not None:
         bind_extra.append(resource)
 
-    binary_indexes: dict[str, SymcovIndex] = {}
+    binary_indexes: dict[str, SymcovIndex | None] = {}
     with steps.step("symbolize", ",".join(sorted(binary_jobs))):
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(binary_jobs)) as pool:
             futures = {
@@ -301,15 +347,19 @@ def load_instrumented(
                 for name, path in binary_jobs.items()
             }
             for fut in concurrent.futures.as_completed(futures):
-                name, symcov_path, index = fut.result()
+                name, index = fut.result()
                 binary_indexes[name] = index
-                logger.info("symbolize done: %s -> %s", name, symcov_path)
+                if index is not None:
+                    logger.info("symbolize done: %s -> %s", name, index.path)
 
+    tools = restrict_to_instrumented(
+        tools, binary_indexes, bin_dir=bin_dir.expanduser().resolve()
+    )
     indexes: dict[ToolName, SymcovIndex] = {}
     for name in tools:
-        if name in ("opt", "llc"):
-            indexes[name] = binary_indexes[name]
-        else:
-            indexes[name] = binary_indexes["clang"]
+        key = name if name in ("opt", "llc") else "clang"
+        index = binary_indexes[key]
+        assert index is not None  # restrict_to_instrumented kept only these
+        indexes[name] = index
 
     return tools, indexes, sancov, resource
