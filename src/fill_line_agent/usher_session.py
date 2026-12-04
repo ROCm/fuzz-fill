@@ -141,7 +141,11 @@ Rules:
    expected diagnostics matched.
 7. A non-zero exit (or timeout) is a failed invocation (unless you are still
    fixing -verify expectations). Fix input/flags; do not treat that run as pass
-   evidence. Use show_streams for more of either stream.
+   evidence. Use show_streams for more of either stream. An exit-0 run can
+   still list warnings. Unless this is a -verify style, or the declared RUN
+   pipes stderr into FileCheck, a run with warnings_block_finalize is not a
+   finalize candidate. If replacement_triples is set, redeclare run_template
+   with that triple and the same other flags; the style gate accepts it.
 8. After a run that exited 0, call compare_output to see what the compiler did.
 9. Prefer a positive test when possible (pass applied, changed true). When the
    target is inside a pass, prefer asking for IR/MIR after that pass *only if

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fill_line_agent.args_policy import validate_argv
+from fill_line_agent.diagnostics import parse_tool_warnings, warning_reject_message
 from fill_line_agent.lit_file import (
     ParsedRun,
     ToolName,
@@ -18,6 +19,7 @@ from fill_line_agent.lit_file import (
     flags_from_argv,
     function_name_from_ir,
     parse_all_runs,
+    parse_run_body,
     run_shape,
     split_ll_functions,
     strip_header_comments_keep_run,
@@ -487,6 +489,10 @@ def run_filecheck_pipeline(
             "error": "instrumented tool failed before FileCheck",
         }
 
+    # A RUN that pipes stderr into FileCheck is checking those diagnostics.
+    warns = parse_tool_warnings(tool_err)
+    unexpected_warnings = warns.present and not parsed.redirect_stderr
+
     fc_bin = state.filecheck_bin.resolve()
     fc_cmd = [str(fc_bin), *parsed.filecheck_args, str(test_path)]
     try:
@@ -501,13 +507,20 @@ def run_filecheck_pipeline(
     except RuntimeError as exc:
         return {"ok": False, "error": str(exc)}
 
-    ok = fc_proc.returncode == 0
-    return {
+    ok = fc_proc.returncode == 0 and not unexpected_warnings
+    result: dict[str, Any] = {
         "ok": ok,
         "tool_exit": tool_proc.returncode,
         "filecheck_exit": fc_proc.returncode,
         "stderr_tail": (fc_proc.stderr or "")[-2000:],
     }
+    if unexpected_warnings:
+        result["warnings"] = list(warns.lines)
+        result["stderr_tail"] = tool_err[-2000:]
+        if warns.replacement_triples:
+            result["replacement_triples"] = list(warns.replacement_triples)
+        result["error"] = warning_reject_message(warns)
+    return result
 
 
 def resolve_update_script(state: UsherState, script_name: str) -> Path | None:
@@ -792,6 +805,50 @@ def proposal_shape_matches(state: UsherState, test_text: str, fmt: str) -> bool:
     return False
 
 
+def apply_run_warnings(
+    style: DeclaredStyle | None,
+    payload: dict[str, Any],
+    argv: list[str],
+) -> None:
+    """Record warning triples and tell the model not to finalize a warning run.
+
+    ``-verify`` argv and a declared RUN that redirects stderr into FileCheck
+    are left alone: those diagnostics are the expected output.
+    """
+    warnings = payload.get("warnings")
+    if not isinstance(warnings, list) or not warnings:
+        return
+    if verify_prefixes_from_argv(argv) is not None:
+        payload["warnings_expected"] = True
+        return
+    if style is not None:
+        declared = parse_run_body(style.run_template)
+        if declared is not None and declared.redirect_stderr:
+            payload["warnings_expected"] = True
+            return
+    payload["warnings_block_finalize"] = True
+    triples = payload.get("replacement_triples") or []
+    named = ""
+    if style is not None and isinstance(triples, list):
+        for triple in triples:
+            style.allow_replacement_triple(str(triple))
+        if style.replacement_triples:
+            triple = style.replacement_triples[0]
+            named = (
+                f" The warning names target triple {triple!r}. That triple is "
+                "now allowed by the style gate. Redeclare run_template with "
+                f"-mtriple={triple} and the same other flags, then "
+                "run_candidate and finalize again."
+            )
+    note = (
+        "This run printed compiler warnings. Do not finalize it. "
+        "Change the flags so the tool prints no warning: lines."
+        + named
+    )
+    existing = payload.get("hint")
+    payload["hint"] = f"{existing} {note}" if isinstance(existing, str) and existing else note
+
+
 def prepare_run_candidate_args(
     args: dict[str, Any], *, declared_suffix: str
 ) -> dict[str, Any]:
@@ -840,7 +897,7 @@ def style_violation(
     clang_shapes = ("clang_codegen", "clang_verify", "clang_ast", "clang_driver")
     if style.triple and style.shape not in clang_shapes:
         got_triple = triple_from_argv(argv)
-        if got_triple != style.triple:
+        if not style.triple_allowed(got_triple):
             return (
                 f"argv must include -mtriple={style.triple} "
                 f"(got {got_triple!r})"
@@ -1200,6 +1257,9 @@ def finalize_standalone_impl(
         fmt=fmt,
     )
     validation = validate_standalone(state, test_text=annotated, fmt=fmt)
+    filecheck_result = validation.get("filecheck") or {}
+    for triple in filecheck_result.get("replacement_triples") or []:
+        active.allow_replacement_triple(str(triple))
     proposal = StandaloneProposal(
         proposal_id=len(state.proposals) + 1,
         test_text=annotated,
@@ -1242,12 +1302,19 @@ def finalize_standalone_impl(
         if discovery_argv is not None:
             run_line_note += f" (discovery argv were {discovery_argv!r})"
     if not proposal.covered or not proposal.filecheck_ok:
-        detail = str(
-            validation.get("error")
-            or validation.get("filecheck", {}).get("stderr_tail")
-            or validation.get("filecheck", {}).get("error")
-            or "fix RUN/CHECKs and finalize again"
-        )
+        warned = filecheck_result.get("warnings")
+        if warned:
+            detail = str(
+                filecheck_result.get("error")
+                or "compiler printed warnings; a test must not warn"
+            )
+        else:
+            detail = str(
+                validation.get("error")
+                or filecheck_result.get("stderr_tail")
+                or filecheck_result.get("error")
+                or "fix RUN/CHECKs and finalize again"
+            )
         if used_declared_template and not proposal.covered:
             hint = (
                 "declared run_template differs from the covering run's argv; "
@@ -1322,6 +1389,18 @@ def accept_proposal_impl(state: UsherState, args: dict[str, Any]) -> dict[str, A
             "error": f"proposal {proposal.proposal_id} does not cover the target",
         }
     if not proposal.filecheck_ok:
+        warned = proposal.filecheck.get("warnings") or []
+        if warned:
+            return {
+                "ok": False,
+                "error": str(
+                    proposal.filecheck.get("error")
+                    or (
+                        f"proposal {proposal.proposal_id} printed compiler "
+                        "warnings"
+                    )
+                ),
+            }
         return {
             "ok": False,
             "error": (
@@ -1430,6 +1509,9 @@ def build_usher_tools(state: UsherState):
                         payload["style_ok"] = style_ok
                         if viol:
                             payload["style_note"] = viol
+                        apply_run_warnings(
+                            active, payload, [str(a) for a in argv_in]
+                        )
                         content[0]["text"] = json.dumps(payload)
             except Exception:
                 pass
@@ -1763,9 +1845,9 @@ def build_usher_tools(state: UsherState):
             "covering run_candidate (uses that input + the declared RUN "
             "template + check_lines; check_lines are required with run=N). "
             "The RUN line is the declared run_template, not the discovery "
-            "argv — coverage can be lost if they differ. Or pass full "
-            "test_text. Requires declare_test_style. Host suffix must match "
-            "format.",
+            "argv — coverage can be lost if they differ. A RUN that prints "
+            "compiler warnings is rejected. Or pass full test_text. Requires "
+            "declare_test_style. Host suffix must match format.",
             {
                 "type": "object",
                 "properties": {

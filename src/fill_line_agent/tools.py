@@ -8,6 +8,7 @@ import json
 from typing import Any
 
 from fill_line_agent.args_policy import validate_argv
+from fill_line_agent.diagnostics import parse_tool_warnings
 from fill_line_agent.oracle import stream_page, stream_tail
 from fill_line_agent.render import command_line, write_analysis, write_attempt
 from fill_line_agent.toolset import (
@@ -384,6 +385,11 @@ def make_fill_handlers(state: SessionState) -> dict[str, Any]:
         if result.exit_code != 0 or result.timed_out:
             payload["stdout_tail"] = stream_tail(result.stdout)
             payload["stderr_tail"] = stream_tail(result.stderr)
+        warns = parse_tool_warnings(result.stderr or "")
+        if warns.present:
+            payload["warnings"] = list(warns.lines)
+            if warns.replacement_triples:
+                payload["replacement_triples"] = list(warns.replacement_triples)
         stale = state.analysis_stale_reason(result.measure)
         if stale:
             payload["analysis_stale"] = stale
@@ -611,7 +617,8 @@ def fill_tool_specs(
             "run_candidate",
             "Run the selected tool on IR/MIR or C/C++/HIP/OpenCL source. Requires "
             "prior record_analysis and a testing field naming the condition under "
-            "test. Reports target coverage, changed, and nearby coverage.",
+            "test. Reports target coverage, changed, nearby coverage, and any "
+            "compiler warnings from stderr.",
             {
                 "type": "object",
                 "properties": {

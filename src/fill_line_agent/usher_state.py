@@ -45,6 +45,24 @@ class DeclaredStyle:
     pr_grounded: bool
     extra_runs: list[str] = field(default_factory=list)
     verify_prefixes: list[str] | None = None
+    # Triples a compiler warning told us to use instead of ``triple``.
+    replacement_triples: list[str] = field(default_factory=list)
+
+    def allow_replacement_triple(self, triple: str) -> None:
+        """Remember a triple a warning named, so later runs may use it."""
+        cleaned = triple.strip()
+        if not cleaned or cleaned == self.triple:
+            return
+        if cleaned not in self.replacement_triples:
+            self.replacement_triples.append(cleaned)
+
+    def triple_allowed(self, got: str | None) -> bool:
+        """True when *got* is the declared triple or a warning's replacement."""
+        if not self.triple:
+            return True
+        if got == self.triple:
+            return True
+        return got is not None and got in self.replacement_triples
 
     def matches(self, test_text: str, fmt: str) -> tuple[bool, list[str]]:
         """Compare a proposal's primary RUN against this declaration."""
@@ -65,7 +83,7 @@ class DeclaredStyle:
         # Clang: triple is variable; an extra RUN may use a different one.
         if self.triple and self.shape not in clang_shapes:
             triple = triple_from_argv(primary.argv)
-            if triple != self.triple:
+            if not self.triple_allowed(triple):
                 reasons.append(f"triple {triple!r} != {self.triple!r}")
         if self.verify_prefixes is not None:
             got = verify_prefixes_from_argv(primary.argv)
@@ -99,6 +117,7 @@ class DeclaredStyle:
             "verify_prefixes": (
                 list(self.verify_prefixes) if self.verify_prefixes is not None else None
             ),
+            "replacement_triples": list(self.replacement_triples),
         }
 
 def parse_run_template(template: str, suffix: str) -> DeclaredStyle | str:
