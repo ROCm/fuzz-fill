@@ -265,7 +265,7 @@ build_body() {
     body+="> [!IMPORTANT]"$'\n'
     body+="> We encourage you to review and assess whether these findings are worth sharing. Keep a human in the loop before posting anything to LLVM, and follow the LLVM contribution guidelines."$'\n'
     body+=">"$'\n'
-    body+="> fuzz-fill finds coverage gaps in the analyzed change using SanitizerCoverage instrumentation and it may not report every uncovered line. Failures in the LLVM test suite could potentially also leave the coverage analysis incomplete."$'\n'
+    body+="> fuzz-fill finds coverage gaps in the analyzed change using LLVM source-based coverage. Failures in the LLVM test suite could potentially also leave the coverage analysis incomplete."$'\n'
     body+=">"$'\n'
     body+="> Some reported gaps are covered only by a build setting we may leave off, such as an extra runtime. That is uncommon for typical PRs: we usually build all backends (and Clang when necessary) and run the full test suite. Broader build support is possible — tell us if that would help."$'\n'
     body+=$'\n'
