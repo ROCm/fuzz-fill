@@ -957,6 +957,7 @@ Lines added or changed in LLVM pull requests that baseline coverage (including t
 | 2026-11-05 | [#201675](https://github.com/llvm/llvm-project/pull/201675#issuecomment-6663741675) | [AMDGPU] Add islands to StructurizeCFG |
 | 2026-11-13 | [#242110](https://github.com/llvm/llvm-project/pull/242110#discussion_r4568826994) | [CodeGenPrepare][AMDGPU] Fold urem by constant of loop increment |
 | 2026-12-03 | [#241869](https://github.com/llvm/llvm-project/pull/241869#pullrequestreview-6172811438) | [AMDGPU][GISel] Capture the stack pointer at stacksave |
+| 2026-12-08 | [#249284](https://github.com/llvm/llvm-project/pull/249284#pullrequestreview-6244607001) | [AMDGPU] Track physical registers in GCN register pressure trackers |
 
 #### SPIR-V
 
@@ -966,6 +967,8 @@ Lines added or changed in LLVM pull requests that baseline coverage (including t
 | 2026-08-05 | [#213986](https://github.com/llvm/llvm-project/pull/213986#issuecomment-5193921835) | [OpenCL][Clang] Add support for cooperative matrix extension |
 | 2026-08-25 | [#215794](https://github.com/llvm/llvm-project/pull/215794#issuecomment-5412012574) | [SPIR-V] Preserve constexpr vectors as OpSpecConstantComposite |
 | 2026-08-27 | [#217965](https://github.com/llvm/llvm-project/pull/217965#pullrequestreview-5039288121) | [SPIR-V] Add support for DebugLexicalBlock |
+| 2026-12-08 | [#249829](https://github.com/llvm/llvm-project/pull/249829#discussion_r4845710907) | [SPIR-V] Restore Vulkan buffer and push constant keys from MIR |
+| 2026-12-09 | [#249968](https://github.com/llvm/llvm-project/pull/249968/changes#r4859112727) | [HLSL][SPIR-V] Signed integer stage inputs/outputs are declared as unsigned integers |
 
 #### LLVM
 
@@ -975,6 +978,10 @@ Lines added or changed in LLVM pull requests that baseline coverage (including t
 | 2026-10-28 | [#214491](https://github.com/llvm/llvm-project/pull/214491#issuecomment-6467369003) | [LoopVectorize] Support vectorization of compressing patterns |
 | 2026-11-09 | [#233470](https://github.com/llvm/llvm-project/pull/233470#issuecomment-6750676605) | [GlobalISel] Simplify demanded bits through TRUNC, XOR and SELECT |
 | 2026-12-03 | [#236101](https://github.com/llvm/llvm-project/pull/236101#discussion_r4789557711) | [SLP] Vectorize calls with linear pointer args |
+| 2026-12-08 | [#248097](https://github.com/llvm/llvm-project/pull/248097#discussion_r4843618852) | [Passes][Inliner] Inline single-call local functions early |
+| 2026-12-09 | [#231863](https://github.com/llvm/llvm-project/pull/231863#pullrequestreview-6264436064) | [ArgumentPromotion] Propagate constant aggregate fields |
+| 2026-12-09 | [#208213](https://github.com/llvm/llvm-project/pull/208213/changes#r4860099185) | [LV][REVEC] Initial support for re-vectorisation |
+| 2026-12-09 | [#250174](https://github.com/llvm/llvm-project/pull/250174#discussion_r4860803606) | [SLP] combine select chains of compatible predicates |
 
 #### Clang
 
