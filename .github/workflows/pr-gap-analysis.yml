@@ -155,7 +155,9 @@ jobs:
       - name: Clone filtered llvm-project mirror
         if: steps.cache-mirror.outputs.cache-matched-key == ''
         run: |
-          git clone --filter=blob:none "https://github.com/${INPUT_GITHUB_REPO}.git" "${LLVM_MIRROR_DIR}"
+          # Always clone upstream llvm-project into the shared cache key so a
+          # fork analysis cannot poison the mirror used by later runs.
+          git clone --filter=blob:none "https://github.com/llvm/llvm-project.git" "${LLVM_MIRROR_DIR}"
 
       - name: Save filtered llvm-project mirror
         if: steps.cache-mirror.outputs.cache-hit != 'true'

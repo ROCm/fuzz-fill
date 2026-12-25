@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
-from gap_scope.classifier import classify_changed_paths
+from gap_scope.classifier import classify_changed_paths, list_changed_paths
 from gap_scope.constants import (
     ALLOWLIST_CLANG,
     ALLOWLIST_LLVM,
@@ -115,6 +117,70 @@ class ClassifyChangedPathsTest(unittest.TestCase):
     def test_allowlist_files_exist(self) -> None:
         for path in (ALLOWLIST_LLVM, ALLOWLIST_CLANG, ALLOWLIST_LLVM_CLANG):
             self.assertTrue(Path(path).is_file(), msg=str(path))
+
+
+class ListChangedPathsTest(unittest.TestCase):
+    """Exercise list_changed_paths against real git commits."""
+
+    def _git(self, repo: Path, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(repo), *args], text=True
+        ).strip()
+
+    def _init_repo(self, repo: Path) -> None:
+        repo.mkdir(parents=True)
+        self._git(repo, "init")
+        self._git(repo, "config", "user.email", "test@example.com")
+        self._git(repo, "config", "user.name", "test")
+
+    def test_ordinary_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "r"
+            self._init_repo(repo)
+            (repo / "llvm").mkdir()
+            (repo / "llvm" / "a.cpp").write_text("a\n", encoding="utf-8")
+            self._git(repo, "add", "llvm/a.cpp")
+            self._git(repo, "commit", "-m", "root")
+            (repo / "llvm" / "b.cpp").write_text("b\n", encoding="utf-8")
+            self._git(repo, "add", "llvm/b.cpp")
+            self._git(repo, "commit", "-m", "add b")
+            head = self._git(repo, "rev-parse", "HEAD")
+            self.assertEqual(list_changed_paths(repo, head), ["llvm/b.cpp"])
+
+    def test_root_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "r"
+            self._init_repo(repo)
+            (repo / "llvm").mkdir()
+            (repo / "llvm" / "a.cpp").write_text("a\n", encoding="utf-8")
+            self._git(repo, "add", "llvm/a.cpp")
+            self._git(repo, "commit", "-m", "root")
+            head = self._git(repo, "rev-parse", "HEAD")
+            self.assertEqual(list_changed_paths(repo, head), ["llvm/a.cpp"])
+
+    def test_merge_commit_uses_first_parent_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "r"
+            self._init_repo(repo)
+            (repo / "llvm").mkdir()
+            (repo / "llvm" / "a.cpp").write_text("a\n", encoding="utf-8")
+            self._git(repo, "add", "llvm/a.cpp")
+            self._git(repo, "commit", "-m", "root")
+            default = self._git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+            self._git(repo, "checkout", "-b", "feature")
+            (repo / "llvm" / "feature.cpp").write_text("f\n", encoding="utf-8")
+            self._git(repo, "add", "llvm/feature.cpp")
+            self._git(repo, "commit", "-m", "feature")
+            self._git(repo, "checkout", default)
+            (repo / "llvm" / "main.cpp").write_text("m\n", encoding="utf-8")
+            self._git(repo, "add", "llvm/main.cpp")
+            self._git(repo, "commit", "-m", "mainline")
+            self._git(repo, "merge", "--no-ff", "feature", "-m", "merge")
+            head = self._git(repo, "rev-parse", "HEAD")
+            # Against first parent only: the feature-side file, not main.cpp.
+            self.assertEqual(
+                list_changed_paths(repo, head), ["llvm/feature.cpp"]
+            )
 
 
 if __name__ == "__main__":

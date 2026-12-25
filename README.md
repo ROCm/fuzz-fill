@@ -32,6 +32,8 @@ See [Contributions](#contributions) for tests contributed to LLVM.
 
 Run [PR gap finding](#gap-finding-pr) on an llvm-project pull request via the [`PR gap analysis`](.github/workflows/pr-gap-analysis.yml) workflow. It opens a `pr-analysis-result` issue on this repo and tags the requester. It does not comment on the LLVM PR or create cross-references or notifications there.
 
+For a single public commit (including merges, compared against the first parent), use [`Commit gap analysis`](.github/workflows/commit-gap-analysis.yml). It files a `commit-analysis-result` issue (or comments on an existing one) and links Actions artifacts the same way as PR reports. Links use `redirect.github.com` so they do not create backlinks on the analysed repository. Commit issues are closed by the existing cleanup workflow after filing.
+
 Prerequisites:
 - [GitHub CLI](https://cli.github.com/) (`gh`) authenticated with permission to run workflows on [ROCm/fuzz-fill](https://github.com/ROCm/fuzz-fill)
 
@@ -39,6 +41,12 @@ Prerequisites:
 gh workflow run pr-gap-analysis.yml \
   -R ROCm/fuzz-fill \
   -f pr_id=229490
+
+gh workflow run commit-gap-analysis.yml \
+  -R ROCm/fuzz-fill \
+  -f commit_sha=ce600f0c5161 \
+  -f github_repo=llvm/llvm-project \
+  -f file_issue=false
 ```
 
 ## Quick start (Docker)
@@ -262,6 +270,8 @@ PR gap finding squashes all PR commits onto the merge-base in a self-contained w
   --reference /path/llvm-project \
   --squash-commit-file ./.fuzz-fill-llvm-pr-worktrees/pr-214457/squash-commit
 ```
+
+To analyse an arbitrary public commit on GitHub (CI path), resolve it with [`scripts/resolve-commit.sh`](scripts/resolve-commit.sh) and check it out with [`scripts/prepare-commit-llvm.sh`](scripts/prepare-commit-llvm.sh) (borrows objects from an llvm-project mirror via alternates; never writes into the mirror), then run `gap-finding-pr.sh --commit <sha>`.
 
 ```bash
 ./scripts/gap-finding-pr.sh \
