@@ -102,7 +102,10 @@ fi
 echo "Warming mirror ${mirror_dir} for ${github_repo}#${pr_id}"
 echo "  base: ${base_sha}"
 
-git -C "$mirror_dir" fetch origin "pull/${pr_id}/head"
+# Fetch the PR from the repository that hosts it. The shared mirror's origin
+# is always llvm/llvm-project and may not have this PR.
+pr_remote="https://github.com/${github_repo}.git"
+git -C "$mirror_dir" fetch "$pr_remote" "pull/${pr_id}/head"
 pr_head_sha="$(git -C "$mirror_dir" rev-parse FETCH_HEAD)"
 merge_base="$(git -C "$mirror_dir" merge-base "${base_sha}" "${pr_head_sha}")"
 
@@ -114,6 +117,6 @@ fi
 echo "  PR head: ${pr_head_sha}"
 echo "  merge-base: ${merge_base}"
 
-git -C "$mirror_dir" fetch --no-filter origin "${merge_base}"
+git -C "$mirror_dir" fetch --no-filter "$pr_remote" "${merge_base}"
 
 echo "Mirror warm complete."

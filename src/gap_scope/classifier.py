@@ -151,6 +151,8 @@ def list_changed_paths(
     """Return paths changed by *commit* via ``git diff-tree --name-only``.
 
     ``--root`` includes the initial commit, which otherwise diffs against nothing.
+    ``--diff-merges=first-parent`` diffs merge commits against the first parent
+    so merge landings list their changed files (plain ``--first-parent`` does not).
     """
     result = subprocess.run(
         [
@@ -162,7 +164,7 @@ def list_changed_paths(
             "--name-only",
             "-r",
             "--root",
-            "--first-parent",
+            "--diff-merges=first-parent",
             commit,
         ],
         check=True,

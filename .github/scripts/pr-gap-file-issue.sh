@@ -18,7 +18,10 @@ REPO="${GITHUB_REPOSITORY:-}"
 ARTIFACT_DIR="${ARTIFACT_DIR:-}"
 RUN_ID="${GITHUB_RUN_ID:-}"
 SERVER_URL="${GITHUB_SERVER_URL:-https://github.com}"
-ISSUES_PY="$(dirname "${BASH_SOURCE[0]}")/pr_gap_github.py"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ISSUES_PY="${SCRIPT_DIR}/pr_gap_github.py"
+# shellcheck source=lib/gap-issue.sh
+source "${SCRIPT_DIR}/lib/gap-issue.sh"
 CONTAINER_BUILD_PREFIX="/work/pr-llvm/"
 BODY_SOFT_LIMIT=60000
 MAX_ATTEMPTS=3
@@ -66,17 +69,11 @@ if [[ ! -f "$CSV" ]]; then
     exit 1
 fi
 
-readme_get() {
-    local key="$1"
-    awk -F': ' -v k="$key" '$1 == k { v=$2; for (i=3;i<=NF;i++) v=v FS $i; found=v }
-         END { if (found != "") print found }' "$README"
-}
-
-pr_id="$(readme_get pr_id)"
-github_repo="$(readme_get github_repo)"
-pr_head="$(readme_get pr_head)"
-generate_html="$(readme_get generate_html)"
-gap_scope_action="$(readme_get gap_scope_action)"
+pr_id="$(gap_issue_readme_get "$README" pr_id)"
+github_repo="$(gap_issue_readme_get "$README" github_repo)"
+pr_head="$(gap_issue_readme_get "$README" pr_head)"
+generate_html="$(gap_issue_readme_get "$README" generate_html)"
+gap_scope_action="$(gap_issue_readme_get "$README" gap_scope_action)"
 
 if [[ -z "$pr_id" || -z "$github_repo" || -z "$pr_head" ]]; then
     echo "error: README-finding.txt missing pr_id, github_repo, or pr_head" >&2
@@ -99,55 +96,12 @@ analyzed_head_line="${issue_keys[3]}"
 analyzed_head_key="${issue_keys[4]}"
 issue_title="PR Analysis: ${github_repo} pull ${pr_id}"
 
-mapfile -t entries < <(
-    awk -F',' -v prefix="$CONTAINER_BUILD_PREFIX" '
-        NR == 1 { next }
-        NF < 2 { next }
-        {
-            file = $1
-            line = $2
-            if (index(file, prefix) == 1)
-                file = substr(file, length(prefix) + 1)
-            key = file SUBSEP line
-            if (!(key in seen)) {
-                seen[key] = 1
-                print file "\t" line
-            }
-        }
-    ' "$CSV" | LC_ALL=C sort
-)
+entries=()
+gap_issue_load_uncovered_entries "$CSV" entries "$CONTAINER_BUILD_PREFIX"
 count="${#entries[@]}"
 
-gh_retry() {
-    local attempt=1 delay=2
-    local out status
-    while true; do
-        status=0
-        out="$("$@" 2>&1)" || status=$?
-        if [[ "$status" -eq 0 ]]; then
-            printf '%s' "$out"
-            return 0
-        fi
-        if [[ "$attempt" -ge "$MAX_ATTEMPTS" ]]; then
-            echo "$out" >&2
-            return "$status"
-        fi
-        # Retry transient failures only (5xx / rate limit / network).
-        if printf '%s' "$out" | grep -Eqi 'HTTP 5[0-9][0-9]|rate.?limit|timed out|connection|EOF|temporary'; then
-            echo "warning: attempt ${attempt}/${MAX_ATTEMPTS} failed; retrying in ${delay}s" >&2
-            echo "$out" >&2
-            sleep "$delay"
-            attempt=$((attempt + 1))
-            delay=$((delay * 2))
-            continue
-        fi
-        echo "$out" >&2
-        return "$status"
-    done
-}
-
 ensure_label() {
-    gh_retry gh label create "$LABEL" --repo "$REPO" \
+    gap_issue_gh_retry gh label create "$LABEL" --repo "$REPO" \
         --description "Automated PR gap analysis report from pr-gap-analysis.yml" \
         --color "0E8A16" || true
 }
@@ -163,17 +117,6 @@ posted_for_run() {
         --issue "$1" --text "$workflow_run_key"
 }
 
-resolve_artifact_id() {
-    local name="$1" ids
-    ids="$(
-        gh_retry gh api --paginate \
-            "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" \
-            --jq ".artifacts[] | select(.name == \"${name}\" and .expired == false) | .id"
-    )"
-    # One id. Avoid piping to head: the producer can die with SIGPIPE.
-    printf '%s' "${ids%%$'\n'*}"
-}
-
 fetch_pr_title() {
     local title
     if title="$(gh api "repos/${github_repo}/pulls/${pr_id}" --jq '.title // empty' 2>/dev/null)"; then
@@ -183,8 +126,7 @@ fetch_pr_title() {
 }
 
 build_body() {
-    local body pr_title results_name html_name results_id html_id results_url html_url
-    local i file line link truncated=0 candidate
+    local body pr_title results_name html_name results_id html_id results_url html_url=""
 
     pr_title="$(fetch_pr_title || true)"
     results_name="gap-finding-results-pr${pr_id}-${RUN_ID}"
@@ -210,65 +152,24 @@ build_body() {
             html_url="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}/artifacts/<html-id>"
         fi
     else
-        results_id="$(resolve_artifact_id "$results_name")"
+        results_id="$(gap_issue_resolve_artifact_id "$REPO" "$RUN_ID" "$results_name")"
         if [[ -z "$results_id" ]]; then
             echo "error: results artifact ${results_name} not found for run ${RUN_ID}" >&2
             exit 1
         fi
         results_url="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}/artifacts/${results_id}"
-        html_id="$(resolve_artifact_id "$html_name")"
+        html_id="$(gap_issue_resolve_artifact_id "$REPO" "$RUN_ID" "$html_name")"
         if [[ -n "$html_id" ]]; then
             html_url="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}/artifacts/${html_id}"
         fi
     fi
 
-    body+="Artifacts expire after 7 days:"$'\n'
-    body+=$'\n'
-    body+="- [Results](${results_url}) (\`${results_name}\`)"$'\n'
-    if [[ -n "${html_url:-}" ]]; then
-        body+="- [HTML report](${html_url}) (\`${html_name}\`)"$'\n'
-    else
-        if [[ "${generate_html}" == "true" && "${gap_scope_action}" == "run" && "$DRY_RUN" -eq 0 ]]; then
-            body+="- HTML report was expected but not found among this run's artifacts."$'\n'
-        else
-            body+="- HTML report was not produced for this run."$'\n'
-        fi
-    fi
-    body+=$'\n'
-
-    body+="Uncovered lines: ${count}"$'\n'
-    body+=$'\n'
-    if [[ "$count" -eq 0 ]]; then
-        body+="None"$'\n'
-    else
-        i=0
-        for entry in "${entries[@]}"; do
-            file="${entry%%$'\t'*}"
-            line="${entry#*$'\t'}"
-            link="https://github.com/${github_repo}/blob/${pr_head}/${file}#L${line}"
-            i=$((i + 1))
-            candidate="${body}${i}. ${link}"$'\n'
-            # Reserve room for the banner + tracking keys (~4k).
-            if [[ ${#candidate} -gt $((BODY_SOFT_LIMIT - 4000)) ]]; then
-                truncated=1
-                break
-            fi
-            body="$candidate"
-        done
-        if [[ "$truncated" -eq 1 ]]; then
-            body+=$'\n'
-            body+="*(List truncated at ${i} of ${count} lines. Full CSV is in the Results artifact as \`out/commit_lines_report/target_lines_uncovered_pruned.csv\`.)*"$'\n'
-        fi
-    fi
-    body+=$'\n'
-
-    body+="> [!IMPORTANT]"$'\n'
-    body+="> We encourage you to review and assess whether these findings are worth sharing. Keep a human in the loop before posting anything to LLVM, and follow the LLVM contribution guidelines."$'\n'
-    body+=">"$'\n'
-    body+="> fuzz-fill finds coverage gaps in the analyzed change using SanitizerCoverage instrumentation and it may not report every uncovered line. Failures in the LLVM test suite could potentially also leave the coverage analysis incomplete."$'\n'
-    body+=">"$'\n'
-    body+="> Some reported gaps are covered only by a build setting we may leave off, such as an extra runtime. That is uncommon for typical PRs: we usually build all backends (and Clang when necessary) and run the full test suite. Broader build support is possible — tell us if that would help."$'\n'
-    body+=$'\n'
+    gap_issue_append_artifact_section body \
+        "$results_url" "$results_name" \
+        "${html_url}" "$html_name" \
+        "$generate_html" "$gap_scope_action" "$DRY_RUN"
+    gap_issue_append_uncovered_list body entries "$github_repo" "$pr_head"
+    gap_issue_append_disclaimer body
 
     body+="${tracking_key}"$'\n'
     body+="${workflow_run_key}"$'\n'
@@ -301,14 +202,14 @@ if [[ -n "${existing:-}" ]]; then
         echo "${SERVER_URL}/${REPO}/issues/${existing}"
         exit 0
     fi
-    gh_retry gh issue comment "$existing" --repo "$REPO" --body "$body" >/dev/null
+    gap_issue_gh_retry gh issue comment "$existing" --repo "$REPO" --body "$body" >/dev/null
     echo "commented on ${SERVER_URL}/${REPO}/issues/${existing}"
     echo "${SERVER_URL}/${REPO}/issues/${existing}"
     exit 0
 fi
 
 url="$(
-    gh_retry gh issue create --repo "$REPO" --title "$issue_title" \
+    gap_issue_gh_retry gh issue create --repo "$REPO" --title "$issue_title" \
         --label "$LABEL" --body "$body"
 )"
 echo "filed ${url}"

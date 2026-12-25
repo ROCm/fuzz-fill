@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""GitHub helpers shared by the pr-gap scripts.
+"""GitHub helpers shared by the pr-gap and commit-gap scripts.
 
-Owns `gh api` access with retries and the lookup of pr-analysis-result
-report issues, so pr-gap-scan.py and pr-gap-file-issue.sh agree on how an
-issue is tied to a PR. Stdlib-only.
+Owns `gh api` access with retries and the lookup of report issues, so
+scan/file-issue/close-stale agree on how an issue is tied to a PR or commit.
+Stdlib-only.
 
-CLI (used by pr-gap-file-issue.sh):
+CLI:
   pr_gap_github.py keys --llvm-repo L --pr N --run-id ID --head SHA
-      Print the label, Tracking-PR line, Workflow-Run line, analyzed-head
-      sentence and Analyzed-Head line, one per line.
+      Print the PR label and key lines, one per line.
+  pr_gap_github.py commit-keys --llvm-repo L --sha SHA --run-id ID
+      Print the commit label and key lines, one per line.
   pr_gap_github.py find-open --repo R --llvm-repo L --pr N
-      Print the oldest open report issue for the PR, or nothing.
+      Print the oldest open PR report issue, or nothing.
+  pr_gap_github.py find-open-commit --repo R --llvm-repo L --sha SHA
+      Print the oldest open commit report issue, or nothing.
   pr_gap_github.py mentions --repo R --issue N --text T
       Print the issue number if its body or a comment contains T, or nothing.
 """
@@ -22,6 +25,7 @@ import sys
 import time
 
 REPORT_ISSUE_LABEL = "pr-analysis-result"
+COMMIT_REPORT_ISSUE_LABEL = "commit-analysis-result"
 
 
 def log(msg):
@@ -77,6 +81,19 @@ def tracking_keys(llvm_repo, number):
     return (tracking_key(llvm_repo, number), f"Tracking-PR: {llvm_repo}/pull/{number}")
 
 
+def tracking_commit_key(llvm_repo, sha):
+    """The line commit-gap-file-issue.sh writes to tie an issue to a commit."""
+    return f"Tracking-Commit: https://redirect.github.com/{llvm_repo}/commit/{sha}"
+
+
+def tracking_commit_keys(llvm_repo, sha):
+    """Current key first, then a plain form for whole-line matching."""
+    return (
+        tracking_commit_key(llvm_repo, sha),
+        f"Tracking-Commit: {llvm_repo}/commit/{sha}",
+    )
+
+
 def workflow_run_key(run_id):
     return f"Workflow-Run: {run_id}"
 
@@ -96,6 +113,19 @@ def analyzed_head_markers(head_sha):
     return (analyzed_head_key(head_sha), analyzed_head_line(head_sha))
 
 
+def analyzed_commit_line(sha):
+    return f"Analyzed commit `{sha[:12]}` (`{sha}`)."
+
+
+def analyzed_commit_key(sha):
+    return f"Analyzed-Commit: `{sha}`"
+
+
+def _body_has_whole_line(body, needle):
+    """True if any whole line of body equals needle (after rstrip)."""
+    return any(line.rstrip("\r") == needle for line in (body or "").splitlines())
+
+
 def find_pr_issues(repo, llvm_repo, number, state="open"):
     """Report issues in `repo` for the PR, oldest first. `state`: open|closed|all."""
     keys = tracking_keys(llvm_repo, number)
@@ -110,10 +140,28 @@ def find_pr_issues(repo, llvm_repo, number, state="open"):
     return sorted(matches, key=lambda i: i["number"])
 
 
+def find_commit_issues(repo, llvm_repo, sha, state="open"):
+    """Report issues in `repo` for the commit SHA, oldest first.
+
+    Matching is whole-line on Tracking-Commit so a short SHA cannot collide
+    with a longer one that shares a prefix.
+    """
+    keys = tracking_commit_keys(llvm_repo, sha)
+    issues = gh_api_paginated(
+        f"repos/{repo}/issues?state={state}&labels={COMMIT_REPORT_ISSUE_LABEL}"
+    )
+    matches = [
+        i for i in issues
+        if i.get("pull_request") is None
+        and any(_body_has_whole_line(i.get("body"), k) for k in keys)
+    ]
+    return sorted(matches, key=lambda i: i["number"])
+
+
 def issue_mentions(repo, issue, *texts):
     """True if the issue body or any of its comments contains one of `texts`.
 
-    Later runs on the same PR post as comments, not as new issues.
+    Later runs on the same PR/commit post as comments, not as new issues.
     """
     def has(body):
         return any(t in (body or "") for t in texts)
@@ -132,8 +180,22 @@ def _cmd_keys(args):
     print(analyzed_head_key(args.head))
 
 
+def _cmd_commit_keys(args):
+    print(COMMIT_REPORT_ISSUE_LABEL)
+    print(tracking_commit_key(args.llvm_repo, args.sha))
+    print(workflow_run_key(args.run_id))
+    print(analyzed_commit_line(args.sha))
+    print(analyzed_commit_key(args.sha))
+
+
 def _cmd_find_open(args):
     issues = find_pr_issues(args.repo, args.llvm_repo, args.pr, state="open")
+    if issues:
+        print(issues[0]["number"])
+
+
+def _cmd_find_open_commit(args):
+    issues = find_commit_issues(args.repo, args.llvm_repo, args.sha, state="open")
     if issues:
         print(issues[0]["number"])
 
@@ -148,18 +210,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("keys", help="label and key lines written on report issues")
+    p = sub.add_parser("keys", help="label and key lines written on PR report issues")
     p.add_argument("--llvm-repo", required=True)
     p.add_argument("--pr", required=True, type=int)
     p.add_argument("--run-id", required=True)
     p.add_argument("--head", required=True)
     p.set_defaults(func=_cmd_keys)
 
+    p = sub.add_parser(
+        "commit-keys", help="label and key lines written on commit report issues"
+    )
+    p.add_argument("--llvm-repo", required=True)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--run-id", required=True)
+    p.set_defaults(func=_cmd_commit_keys)
+
     p = sub.add_parser("find-open", help="oldest open report issue for a PR")
     p.add_argument("--repo", required=True)
     p.add_argument("--llvm-repo", required=True)
     p.add_argument("--pr", required=True, type=int)
     p.set_defaults(func=_cmd_find_open)
+
+    p = sub.add_parser(
+        "find-open-commit", help="oldest open report issue for a commit"
+    )
+    p.add_argument("--repo", required=True)
+    p.add_argument("--llvm-repo", required=True)
+    p.add_argument("--sha", required=True)
+    p.set_defaults(func=_cmd_find_open_commit)
 
     p = sub.add_parser("mentions", help="whether an issue body or comment contains text")
     p.add_argument("--repo", required=True)

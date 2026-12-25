@@ -2,6 +2,8 @@
 # Close open pr-analysis-result issues when:
 #   - the tracked pull request is no longer open, or
 #   - the latest analysis report on the issue has Uncovered lines: 0.
+# Also close every open commit-analysis-result issue (commit reports are
+# closed after filing; no Tracking-PR lookup).
 # The pull request may be in any repository. This script reads that pull
 # request and writes only to the issue tracker given by --repo.
 #
@@ -15,7 +17,8 @@ set -euo pipefail
 
 DRY_RUN=0
 REPO="${GITHUB_REPOSITORY:-}"
-LABEL="pr-analysis-result"
+PR_LABEL="pr-analysis-result"
+COMMIT_LABEL="commit-analysis-result"
 PER_PAGE="${PR_GAP_ISSUES_PER_PAGE:-100}"
 MAX_ATTEMPTS=3
 RETRY_DELAY="${PR_GAP_RETRY_DELAY:-2}"
@@ -58,6 +61,7 @@ kept=0
 closed=0
 skipped=0
 failed=0
+commit_closed=0
 
 gh_retry() {
     local attempt=1 delay="$RETRY_DELAY"
@@ -161,7 +165,7 @@ close_issue() {
     echo "closed ${REPO} issue #${number} (${detail})"
 }
 
-process_issue() {
+process_pr_issue() {
     local number="$1" body="$2"
     local upstream pr_id disposition uncovered
     if [[ ! "$body" =~ Tracking-PR:[[:space:]]*(https://(redirect\.)?github\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+) ]]; then
@@ -218,35 +222,57 @@ process_issue() {
     esac
 }
 
-page=1
-while true; do
-    batch="$(
-        gh_retry gh api \
-            "repos/${REPO}/issues?state=open&labels=${LABEL}&per_page=${PER_PAGE}&page=${page}"
-    )"
-    len="$(printf '%s' "$batch" | jq 'length')"
-    if [[ "$len" -eq 0 ]]; then
-        break
+process_commit_issue() {
+    local number="$1"
+    if close_issue "$number" \
+        "Closing: commit analysis reports are closed after filing." \
+        "commit-analysis-result"; then
+        commit_closed=$((commit_closed + 1))
+        closed=$((closed + 1))
+    else
+        echo "error: failed to close ${REPO} issue #${number}" >&2
+        failed=$((failed + 1))
     fi
-    while IFS= read -r item; do
-        [[ -n "$item" ]] || continue
-        number="$(printf '%s' "$item" | jq -r '.number')"
-        body="$(printf '%s' "$item" | jq -r '.body // ""')"
-        process_issue "$number" "$body"
-    done < <(printf '%s' "$batch" | jq -c '.[] | select(.pull_request == null)')
-    if [[ "$len" -lt "$PER_PAGE" ]]; then
-        break
-    fi
-    page=$((page + 1))
-done
+}
 
-echo "kept=${kept} closed=${closed} skipped=${skipped} failed=${failed} dry_run=${DRY_RUN}"
+paginate_labeled_issues() {
+    local label="$1"
+    local handler="$2"
+    local page=1
+    local batch len
+    while true; do
+        batch="$(
+            gh_retry gh api \
+                "repos/${REPO}/issues?state=open&labels=${label}&per_page=${PER_PAGE}&page=${page}"
+        )"
+        len="$(printf '%s' "$batch" | jq 'length')"
+        if [[ "$len" -eq 0 ]]; then
+            break
+        fi
+        while IFS= read -r item; do
+            [[ -n "$item" ]] || continue
+            number="$(printf '%s' "$item" | jq -r '.number')"
+            body="$(printf '%s' "$item" | jq -r '.body // ""')"
+            "$handler" "$number" "$body"
+        done < <(printf '%s' "$batch" | jq -c '.[] | select(.pull_request == null)')
+        if [[ "$len" -lt "$PER_PAGE" ]]; then
+            break
+        fi
+        page=$((page + 1))
+    done
+}
+
+paginate_labeled_issues "$PR_LABEL" process_pr_issue
+paginate_labeled_issues "$COMMIT_LABEL" process_commit_issue
+
+echo "kept=${kept} closed=${closed} skipped=${skipped} failed=${failed} commit_closed=${commit_closed} dry_run=${DRY_RUN}"
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     {
         echo "### PR analysis issue cleanup"
         echo
         echo "- Closed: ${closed}"
+        echo "- Of which commit reports: ${commit_closed}"
         echo "- Upstream still open: ${kept}"
         echo "- Skipped: ${skipped}"
         echo "- Failed: ${failed}"
