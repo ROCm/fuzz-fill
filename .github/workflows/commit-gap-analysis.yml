@@ -12,6 +12,9 @@ run-name: >-
       || 'Commit gap analysis' }}
 
 on:
+  # Temporary: a push creates one skipped run so GitHub registers this
+  # workflow before it lands on main. Jobs only run on workflow_dispatch.
+  push:
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -92,6 +95,7 @@ env:
 jobs:
   resolve-commit:
     name: Resolve commit
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -132,6 +136,7 @@ jobs:
 
   commit-gap-analysis:
     name: Commit gap analysis
+    if: github.event_name == 'workflow_dispatch'
     needs: resolve-commit
     runs-on: aws-linux-scale-rocm-medium
     timeout-minutes: 180
@@ -452,7 +457,11 @@ jobs:
   file-commit-analysis-issue:
     name: File commit analysis issue
     needs: [resolve-commit, commit-gap-analysis]
-    if: success() && inputs.file_issue && !inputs.build_only
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && success()
+      && inputs.file_issue
+      && !inputs.build_only
     runs-on: ubuntu-latest
     permissions:
       contents: read
