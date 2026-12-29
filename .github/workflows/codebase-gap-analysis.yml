@@ -90,7 +90,7 @@ env:
 jobs:
   codebase-gap-analysis:
     name: Codebase gap analysis
-    runs-on: aws-linux-scale-rocm-medium
+    runs-on: az-linux-scale-rocm-medium-prod
     timeout-minutes: 180
     container:
       image: ubuntu:24.04
