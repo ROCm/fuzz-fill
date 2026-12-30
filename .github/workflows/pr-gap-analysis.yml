@@ -92,7 +92,7 @@ env:
 jobs:
   pr-gap-analysis:
     name: PR gap analysis
-    runs-on: aws-linux-scale-rocm-medium
+    runs-on: az-linux-scale-rocm-medium-prod
     timeout-minutes: 180
     permissions:
       contents: read
